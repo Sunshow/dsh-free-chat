@@ -1,6 +1,6 @@
 {
   "name": "dsh-free-chat",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "自由会话：一个入口在专用工作区里开空白会话，随手问一句；工作区名与聊天目录可配置。 · Free chat: one-click blank session in a dedicated workspace, with a configurable name and directory.",
   "license": "MIT",
   "author": "Sunshow",

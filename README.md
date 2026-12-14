@@ -1,6 +1,6 @@
 # dsh-free-chat
 
-One-click "just ask something" sessions for DeepSeek Harness: open a blank session in a dedicated workspace (an empty directory outside any git repo, so no project `AGENTS.md` or project skills leak in). The workspace name and the chat directory are configurable, and every entry is a Client slot occupant — no DOM is read or rewritten.
+One-click "just ask something" sessions for DeepSeek Harness: open a blank session in a dedicated workspace (an empty directory outside any git repo, so no project `AGENTS.md` or project skills leak in). The workspace name and the chat directory are configurable, and every entry is a Client slot occupant; the footer entry only reads its slot outlet to decide whether another plugin shares the row.
 
 中文说明见下。
 
@@ -40,8 +40,8 @@ const inert = sessionId === undefined || (hero && chipTitle === undefined)
 ## 实现
 
 - `index.js`（Host）：`/api/free-chat/{state,save,prepare}`，负责设置持久化与 `mkdir -p`。设置写在 `$DSH_HOME/free-chat.settings.json`（默认 `~/.dsh/free-chat.settings.json`）——页面 origin 的端口每次启动都会变，浏览器存储不是可靠的家。
-- `client.js`（Browser）：全部走 Client 插槽注册，不读也不改 DOM。
-  - `sidebar.footer.action`：设置按钮上方的入口。这个槽是**横排容器**，会和其它插件（例如最近会话）并排，所以入口做成 32px 图标钮，不抢整行、不挤别人；鼠标悬停有主题化的提示气泡（收起成 rail 时退化为原生 `title`），独占一行时自动变成带文字的整行；
+- `client.js`（Browser）：全部走 Client 插槽注册；只有底部入口会在挂载时读取同排槽位，判断是否需要收成 32px 图标钮，不改宿主 DOM。
+  - `sidebar.footer.action`：设置按钮上方的入口。这个槽是**横排容器**，会和其它插件（例如最近会话）并排，所以入口做成 32px 图标钮，不抢整行、不挤别人；鼠标悬停有主题化的提示气泡（收起成 rail 时退化为原生 `title`），独占一行时自动变成带文字的整行。DSH 0.3 把每个槽位条目包进 `[data-slot-item]` 后，`:only-child` 不再能判断“独占”，入口改为检查同排是否有其它可见动作；
   - `conversation.hero.options`：新会话页工作区行右侧的 chip；
   - `settings.section` / `settings.section.icon`：设置页与导航图标；
   - `shell.overlay`：失败提示；
@@ -65,5 +65,5 @@ plugin_manager action=install_bundle target=/absolute/path/to/dsh-free-chat
 
 ## 已知限制
 
-- 系统的「新会话」旁边没有插槽，所以入口只能落在 `sidebar.footer.action`（设置按钮上方）。那个槽是横排容器，会和其它插件（最近会话等）并排，因此入口是 32px 图标钮；只有它独占一行时才会展开成带文字的整行。
+- 系统的「新会话」旁边没有插槽，所以入口只能落在 `sidebar.footer.action`（设置按钮上方）。那个槽是横排容器，会和其它插件（最近会话等）并排，因此入口是 32px 图标钮；只有它独占一行时才会展开成带文字的整行。DSH 0.3 起同排的判断改为读取槽位里可见的兄弟动作，不再依赖 `:only-child`。
 - 「专用工作区」不是绕路：DSH 的空会话必须属于一个工作区才能输入，详见上文「为什么还是要一个工作区」。

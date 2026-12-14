@@ -3,7 +3,9 @@
 // A one-click entry that opens a blank Session in a dedicated Workspace, plus
 // the settings that name it. The entry is a real Client slot occupant:
 // `sidebar.footer.action` (a row above Settings) plus a chip in the New Session
-// row, both registered through ctx.slots — no DOM is read or written.
+// row, both registered through ctx.slots. The footer entry reads its slot
+// outlet only to tell whether another plugin shares the row; it never writes
+// host DOM.
 //
 // Why a Workspace at all: the shipped Conversation disables the composer for a
 // blank Session that belongs to no Workspace (`inert = blank && no workspace`
@@ -23,7 +25,7 @@ window.__ModuleLoader__.load({
 
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useState } = React
+    const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React
 
     const NS = 'free-chat'
     const STATE_URL = '/api/free-chat/state'
@@ -100,14 +102,14 @@ window.__ModuleLoader__.load({
       'background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);',
       'border:1px solid var(--dsw-alias-border-l1);box-shadow:0 6px 16px rgba(0,0,0,.18)}',
       '.fc-icon:hover::after,.fc-icon:focus-visible::after{opacity:1}',
-      '.fc-icon--wide:only-child::after{display:none}',
+      '.fc-icon--wide.fc-icon--alone::after{display:none}',
       '.fc-icon__label{display:none}',
       // Alone in the row there is nothing to share it with: the button becomes a
       // full-width row like the other sidebar entries instead of a lone icon.
-      '.fc-icon--wide:only-child{width:100%;height:42px;margin:0;justify-content:flex-start;gap:var(--dsh-sidebar-label-gap,6px);',
+      '.fc-icon--wide.fc-icon--alone{width:100%;height:42px;margin:0;justify-content:flex-start;gap:var(--dsh-sidebar-label-gap,6px);',
       'padding:0 calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px));',
       'border-radius:var(--dsw-radius-md,12px);color:var(--dsw-alias-label-primary)}',
-      '.fc-icon--wide:only-child .fc-icon__label{display:block;flex:1 1 auto;min-width:0;overflow:hidden;',
+      '.fc-icon--wide.fc-icon--alone .fc-icon__label{display:block;flex:1 1 auto;min-width:0;overflow:hidden;',
       'white-space:nowrap;text-overflow:ellipsis;font-size:14px;line-height:22px;text-align:left}',
       '.fc-page{display:flex;flex-direction:column;gap:18px;padding:4px 2px 24px;color:var(--dsw-alias-label-primary);font-size:14px}',
       '.fc-page__title{margin:0;font-size:18px;font-weight:600;line-height:26px}',
@@ -334,18 +336,93 @@ window.__ModuleLoader__.load({
 
         /* ------------------------------------------------------- components */
 
+        /**
+         * Whether another visible action shares the sidebar footer row with
+         * `element`.
+         *
+         * DSH 0.3 wraps each list-slot occupant in a display:contents
+         * `[data-slot-item]` root, so the button is always the `:only-child`
+         * of its own wrapper and that CSS can no longer tell whether another
+         * plugin occupies the row. Earlier hosts render occupants directly.
+         * Empty item roots (an occupant that returned null) carry no box and
+         * must not count as company.
+         */
+        function hasVisibleFooterSibling(element) {
+          const outlet = element.closest('[data-slot]')
+          if (outlet === null) return false
+          const own = element.closest('[data-slot-item]') || element
+          for (const sibling of Array.from(outlet.children)) {
+            if (sibling === own || sibling.contains(element)) continue
+            const box = sibling.getBoundingClientRect()
+            if (box.width > 0 && box.height > 0) return true
+            for (const node of Array.from(sibling.querySelectorAll('*'))) {
+              const rect = node.getBoundingClientRect()
+              if (rect.width > 0 && rect.height > 0) return true
+            }
+          }
+          return false
+        }
+
         // The footer row is a horizontal flex line shared with other plugins'
         // actions (a recent-sessions entry occupies it on most profiles), so the
-        // entry is a compact icon button. When it is the row's only occupant the
-        // CSS `:only-child` rule widens it into a normal sidebar row and the
-        // label below starts rendering — no measurement, no DOM reads.
+        // entry is a compact icon button. When it is the row's only visible
+        // action it widens into a normal sidebar row and the label renders.
         function FooterEntry(props) {
           const [pending, setPending] = useState(false)
+          const [alone, setAlone] = useState(false)
+          const buttonRef = useRef(null)
           const wide = props === undefined || props.wide !== false
           const name = entryLabel(useWorkspaceTitle())
+
+          useLayoutEffect(function measureFooterRow() {
+            if (!wide) {
+              setAlone(false)
+              return undefined
+            }
+            const element = buttonRef.current
+            if (element === null) return undefined
+            const outlet = element.closest('[data-slot]')
+            if (outlet === null) return undefined
+            let frame = 0
+            const apply = function apply() {
+              setAlone(!hasVisibleFooterSibling(element))
+            }
+            const schedule = function schedule() {
+              if (frame !== 0) return
+              frame = window.requestAnimationFrame(function tick() {
+                frame = 0
+                apply()
+              })
+            }
+            apply()
+            const observer = typeof window.MutationObserver === 'function'
+              ? new window.MutationObserver(schedule)
+              : null
+            if (observer !== null) {
+              observer.observe(outlet, { childList: true, subtree: true, attributes: true })
+            }
+            const row = outlet.parentElement
+            let resizer
+            if (row !== null && typeof window.ResizeObserver === 'function') {
+              resizer = new window.ResizeObserver(schedule)
+              resizer.observe(row)
+            }
+            window.addEventListener('resize', schedule)
+            return function cleanup() {
+              if (frame !== 0) window.cancelAnimationFrame(frame)
+              if (observer !== null) observer.disconnect()
+              if (resizer !== undefined) resizer.disconnect()
+              window.removeEventListener('resize', schedule)
+            }
+          }, [wide])
+
+          const classes = ['fc-icon']
+          if (wide) classes.push('fc-icon--wide')
+          if (wide && alone) classes.push('fc-icon--alone')
           return h('button', {
             type: 'button',
-            className: wide ? 'fc-icon fc-icon--wide' : 'fc-icon',
+            ref: buttonRef,
+            className: classes.join(' '),
             'aria-label': name,
             // The rail is 56px wide: no bubble fits there, so the rail keeps the
             // native tooltip and the styled bubble serves the expanded column.
